@@ -3,7 +3,7 @@
  * Plugin Name: VueFront
  * Plugin URI: https://github.com/vuefront/wordpress
  * Description: VueFront CMS Connect App for Wordpress.
- * Version: 2.0.0
+ * Version: 2.1.2
  * Author: VueFront
  * Author URI: http://vuefront.com
  */
@@ -26,14 +26,20 @@ function VFA_simulate_as_not_rest($is_rest_api_request)
 
 add_action('admin_menu', 'VFA_add_plugin_page');
 add_action('admin_enqueue_scripts', 'VFA_vuefront_admin_styles');
+add_action('wp_ajax_vf_settings', 'VFA_vuefront_admin_action_settings');
+add_action('wp_ajax_vf_settings_edit', 'VFA_vuefront_admin_action_settings_edit');
 add_action('wp_ajax_vf_apps', 'VFA_vuefront_admin_action_apps');
 add_action('wp_ajax_vf_apps_create', 'VFA_vuefront_admin_action_apps_create');
+add_action('wp_ajax_vf_apps_edit', 'VFA_vuefront_admin_action_apps_edit');
 add_action('wp_ajax_vf_apps_remove', 'VFA_vuefront_admin_action_apps_remove');
 add_action('wp_ajax_vf_register', 'VFA_vuefront_admin_action_register');
 add_action('wp_ajax_vf_turn_on', 'VFA_vuefront_admin_action_turn_on');
 add_action('wp_ajax_vf_update', 'VFA_vuefront_admin_action_update');
 add_action('wp_ajax_vf_turn_off', 'VFA_vuefront_admin_action_turn_off');
 add_action('wp_ajax_vf_information', 'VFA_vuefront_admin_action_vf_information');
+register_activation_hook(__FILE__, 'VFA_install');
+
+add_action('plugins_loaded', 'VFA_update_db_check');
 
 function VFA_vuefront_admin_styles()
 {
@@ -68,10 +74,34 @@ function VFA_vuefront_rmdir($dir)
     }
 }
 
+function VFA_vuefront_admin_action_settings()
+{
+    $vfSetting = get_option('vuefront-settings') ? get_option('vuefront-settings') : array();
+    echo json_encode(
+        $vfSetting,
+        JSON_FORCE_OBJECT
+    );
+
+    wp_die();
+}
+
+function VFA_vuefront_admin_action_settings_edit()
+{
+    $vfSetting = json_decode(stripslashes(html_entity_decode($_POST['setting'], ENT_QUOTES, 'UTF-8')), true);
+    update_option('vuefront-settings', $vfSetting);
+
+    echo json_encode(
+        array('success' => 'success')
+    );
+    
+    wp_die();
+}
+
 function VFA_vuefront_admin_action_vf_information()
 {
     $plugin_data = get_plugin_data(__FILE__);
     $woocommerce_data = get_plugin_data(WP_PLUGIN_DIR . '/woocommerce/woocommerce.php');
+    $brand_data = get_plugin_data(WP_PLUGIN_DIR . '/perfect-woocommerce-brands/perfect-woocommerce-brands.php');
     $plugin_version = $plugin_data['Version'];
     $extensions = array();
     $extensions[] = array(
@@ -80,7 +110,14 @@ function VFA_vuefront_admin_action_vf_information()
         'status' => is_plugin_active('woocommerce/woocommerce.php')
     );
 
+    $extensions[] = array(
+        'name' => "Perfect Brands for WooCommerce",
+        'version' => $brand_data['Version'],
+        'status' => is_plugin_active('perfect-woocommerce-brands/perfect-woocommerce-brands.php')
+    );
+
     $status = file_exists(__DIR__ . '/.htaccess.txt');
+    
     echo json_encode(
         array(
             'apache' => strpos($_SERVER["SERVER_SOFTWARE"], "Apache") !== false,
@@ -109,6 +146,53 @@ function VFA_vuefront_admin_action_apps_create()
         'dateAdded' => $d->format('Y-m-d\TH:i:s.u')
     );
 
+
+    update_option('vuefront-apps', $setting);
+
+    echo json_encode(
+        array('success' => 'success')
+    );
+
+    wp_die();
+}
+
+function VFA_install()
+{
+    global $wpdb;
+
+    $table_name = $wpdb->prefix . "vuefront_url";
+
+    $charset_collate = $wpdb->get_charset_collate();
+
+    $sql = 'CREATE TABLE IF NOT EXISTS `' . $table_name . '` (
+            `id_url` int(11) unsigned NOT NULL AUTO_INCREMENT,
+            `id` varchar( 255 ) NOT NULL,
+            `type` varchar(64) NOT NULL,
+            `url` varchar(255) NOT NULL,
+            PRIMARY KEY (`id_url`)
+        ) '.$charset_collate;
+
+    require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
+    dbDelta($sql);
+}
+
+function VFA_update_db_check()
+{
+    global $vfa_db_version;
+    if (get_site_option('vfa_db_version') != $vfa_db_version) {
+        VFA_install();
+    }
+}
+
+function VFA_vuefront_admin_action_apps_edit()
+{
+    $setting = get_option('vuefront-apps');
+
+    $app = json_decode(stripslashes(html_entity_decode($_POST['app'], ENT_QUOTES, 'UTF-8')), true);
+
+    foreach ($app as $key => $value) {
+        $setting[$_POST['key']][$key] = $value;
+    }
 
     update_option('vuefront-apps', $setting);
 
@@ -358,20 +442,11 @@ function VFA_RestApi(WP_REST_Request $request)
     $registry = VFA_Start();
 
     $registry->set('request', $request);
+    $registry->set('response', rest_ensure_response(array()));
 
     $output = $registry->get('load')->resolver('startup/startup');
 
     return $output;
-}
-
-function VFA_PayloadApi(WP_REST_Request $request)
-{
-    $registry = VFA_Start();
-
-    $output = $registry->get('load')->resolver('startup/startup/playground');
-
-    echo $output;
-    exit();
 }
 
 function VFA_Callback(WP_REST_Request $request)
@@ -398,9 +473,9 @@ add_action('rest_api_init', function () {
     ));
 
     register_rest_route('vuefront/v1', '/graphql', array(
-        'methods'  => 'GET',
-        'callback' => 'VFA_PayloadApi',
-    ));
+      'methods'  => 'GET',
+      'callback' => 'VFA_RestApi',
+  ));
 
     register_rest_route('vuefront/v1', '/callback', array(
         'methods'  => 'POST',

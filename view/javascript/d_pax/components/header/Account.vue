@@ -1,14 +1,16 @@
 <template>
   <div
+    v-if="isLogged"
     id="vf-header-account"
     class="header-account"
   >
     <b-nav-item-dropdown
+
       toggle-class="text-decoration-none text-1 m-0 font-weight-semibold"
       no-caret
       text
     >
-      <template v-slot:button-content>
+      <template #button-content>
         <img
           :src="accountImage"
           width="24px"
@@ -18,8 +20,9 @@
           layout="fixed"
         >
         <span class="header-account__full_name d-none d-md-block">{{ account.firstName }} {{ account.lastName }}</span>
-        <font-awesome-icon
-          :icon="faAngleDown"
+        <svg-icon
+          type="mdi"
+          :path="mdiChevronDown"
           class="header-account__icon"
         />
       </template>
@@ -58,14 +61,18 @@
 import { mapGetters } from 'vuex'
 import { isNull } from 'lodash'
 import { BNavItemDropdown } from 'bootstrap-vue'
-import { faAngleDown } from '@fortawesome/pro-light-svg-icons'
+import { mdiChevronDown } from '@mdi/js';
 export default {
   components: {
-    BNavItemDropdown
+    BNavItemDropdown,
+  },
+  data() {
+    return {mdiChevronDown}
   },
   computed: {
     ...mapGetters({
-      account: 'account/get'
+      account: 'account/get',
+      isLogged: "auth/isLogged"
     }),
     faAngleDown () {
       return faAngleDown
@@ -81,7 +88,6 @@ export default {
   methods: {
     async logout () {
       await this.$store.dispatch('auth/logout')
-      this.$router.push('/check')
     }
   }
 }
@@ -95,7 +101,13 @@ export default {
     border: solid 1px $white-five;
     background-color: $white;
     padding: 13px 17px;
-
+    .header-account__sign-in {
+      list-style: none;
+      a {
+        font-weight: 600;
+        color: black;
+      }
+    }
     .header-account__separator {
       border-top: 1px solid $white-eight;
       margin-top: 0;
